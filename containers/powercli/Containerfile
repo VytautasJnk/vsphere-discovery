@@ -1,0 +1,46 @@
+# Self-contained PowerCLI vCenter-discovery image (PowerShell 7 + VMware PowerCLI).
+#
+# Multi-arch (incl. linux/arm64 for Apple Silicon): Microsoft's powershell:*
+# images don't publish arm64, so we install the arch-matched PowerShell tarball
+# on a debian base, then PowerCLI. The build context must be the
+# customer-discovery/ folder (this file COPYs Discover.ps1). Build and run from
+# that folder:
+#
+#   cd customer-discovery
+#   docker build -t vsphere-discovery-pwsh -f containers/powercli/Containerfile .
+#   docker run --rm -it -v "$PWD/output:/out" vsphere-discovery-pwsh \
+#       -VCenter vcenter.example.com -User 'readonly@vsphere.local'
+#
+# (Use `podman` in place of `docker` if that's what you have — same commands.)
+# The first build installs VMware PowerCLI and takes a few minutes.
+FROM docker.io/library/debian:12-slim
+
+ARG PS_VERSION=7.4.6
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl libicu72 less \
+ && rm -rf /var/lib/apt/lists/* \
+ && case "$(dpkg --print-architecture)" in \
+        amd64) PS_ARCH=x64 ;; \
+        arm64) PS_ARCH=arm64 ;; \
+        *) echo "unsupported arch $(dpkg --print-architecture)"; exit 1 ;; \
+    esac \
+ && curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v${PS_VERSION}/powershell-${PS_VERSION}-linux-${PS_ARCH}.tar.gz" -o /tmp/ps.tar.gz \
+ && mkdir -p /opt/microsoft/powershell/7 \
+ && tar zxf /tmp/ps.tar.gz -C /opt/microsoft/powershell/7 \
+ && chmod +x /opt/microsoft/powershell/7/pwsh \
+ && ln -s /opt/microsoft/powershell/7/pwsh /usr/bin/pwsh \
+ && rm /tmp/ps.tar.gz
+
+RUN pwsh -NoLogo -NonInteractive -Command \
+      "Set-PSRepository -Name PSGallery -InstallationPolicy Trusted; \
+       Install-Module -Name VMware.PowerCLI -Scope AllUsers -Force -AllowClobber; \
+       Set-PowerCLIConfiguration -Scope AllUsers -InvalidCertificateAction Ignore -ParticipateInCeip \$false -Confirm:\$false"
+
+WORKDIR /app
+COPY Discover.ps1 /app/Discover.ps1
+
+# Results are written under /out — mount a host folder there (-v ...:/out).
+# Append params (-VCenter/-User/...) after the image name, or omit them to be
+# prompted interactively (run with -it).
+ENTRYPOINT ["pwsh", "-File", "/app/Discover.ps1", "-Output", "/out"]

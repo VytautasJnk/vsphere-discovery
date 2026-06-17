@@ -1,0 +1,22 @@
+# Self-contained Python vCenter-discovery image (pyvmomi).
+#
+# The build context must be the customer-discovery/ folder, because this file
+# COPYs discover.py into the image. Build and run from that folder:
+#
+#   cd customer-discovery
+#   docker build -t vsphere-discovery-py -f containers/python/Containerfile .
+#   docker run --rm -it -v "$PWD/output:/out" vsphere-discovery-py \
+#       --host vcenter.example.com --user 'readonly@vsphere.local'
+#
+# (Use `podman` in place of `docker` if that's what you have — same commands.)
+FROM docker.io/library/python:3.12-slim
+
+RUN pip install --no-cache-dir pyvmomi
+
+WORKDIR /app
+COPY discover.py /app/discover.py
+
+# Results are written under /out — mount a host folder there (-v ...:/out).
+# Append flags (--host/--user/...) after the image name, or omit them to be
+# prompted interactively (run with -it).
+ENTRYPOINT ["python", "/app/discover.py", "--output", "/out"]
