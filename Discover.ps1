@@ -108,8 +108,6 @@ function Dump($name, $data) {
     }
     "  {0,-24} {1}" -f $name, @($rows).Count | Write-Host
 }
-    "  {0,-24} {1}" -f $name, @($rows).Count | Write-Host
-}
 
 Write-Host "[discover] connecting to $VCenter as $User"
 $vc = Connect-VIServer -Server $VCenter -User $User -Password $Password
