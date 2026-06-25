@@ -72,18 +72,42 @@ function DcOf($entity) {
     }
     return $null
 }
+function JsonSafe {
+    param($Value, [int]$Depth = 12)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string] -or $Value -is [bool] -or $Value -is [int] -or $Value -is [long] -or
+        $Value -is [double] -or $Value -is [decimal] -or $Value -is [single]) { return $Value }
+    if ($Value -is [datetime]) { return $Value.ToString('s') }
+    if ($Depth -le 0) { return "$Value" }
+    if ($Value -is [System.Collections.IDictionary]) {
+        $o = [ordered]@{}; foreach ($k in $Value.Keys) { $o["$k"] = JsonSafe $Value[$k] ($Depth - 1) }; return $o
+    }
+    if ($Value -is [System.Collections.IEnumerable]) {
+        return @(foreach ($i in $Value) { JsonSafe $i ($Depth - 1) })
+    }
+    $notes = @($Value.PSObject.Properties | Where-Object { $_.MemberType -eq 'NoteProperty' })
+    if ($notes.Count -gt 0) {
+        $o = [ordered]@{}; foreach ($p in $notes) { $o[$p.Name] = JsonSafe $p.Value ($Depth - 1) }; return $o
+    }
+    return "$Value"
+}
 function Dump($name, $data) {
     $path = Join-Path $OutDir $name
-    # Drop nulls so an empty collector yields [] (not a phantom all-null row).
     $rows = @($data) | Where-Object { $null -ne $_ }
     if (@($rows).Count -eq 0) {
         '[]' | Set-Content -Path $path
     } else {
-        # Stamp source_vcenter (provenance) as the first field of every record;
-        # -AsArray (no leading comma) emits a flat JSON array for any row count.
-        ($rows | Select-Object @{n='source_vcenter';e={$VCenter}}, *) |
-            ConvertTo-Json -Depth 6 -AsArray | Set-Content -Path $path
+        $stamped = $rows | ForEach-Object {
+            $o = [ordered]@{ source_vcenter = $VCenter }
+            foreach ($p in ($_.PSObject.Properties | Where-Object { $_.MemberType -eq 'NoteProperty' })) {
+                $o[$p.Name] = JsonSafe $p.Value
+            }
+            $o
+        }
+        $stamped | ConvertTo-Json -Depth 12 -AsArray | Set-Content -Path $path
     }
+    "  {0,-24} {1}" -f $name, @($rows).Count | Write-Host
+}
     "  {0,-24} {1}" -f $name, @($rows).Count | Write-Host
 }
 
